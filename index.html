@@ -117,12 +117,6 @@
   }
   body.focus #stage{ height:100vh; }
   body.focus #bigDisplay{ font-size:calc(clamp(100px, 30vw, 420px) * var(--digit-scale)); }
-  #exitFocusHint{
-    display:none; position:fixed; bottom:18px; left:50%; transform:translateX(-50%);
-    font-family:ui-monospace,monospace; font-size:12px; color:var(--muted-steel);
-    letter-spacing:.08em; z-index:2; opacity:.6;
-  }
-  body.focus #exitFocusHint{ display:block; }
 
   /* ---------- Bottom control panel ---------- */
   #controls{
@@ -235,7 +229,6 @@
     <div id="bigDisplay">00:00:00</div>
     <div id="subReadout"></div>
   </div>
-  <div id="exitFocusHint">Click anywhere, or press Esc / F, to exit focus mode</div>
 
   <div id="controls">
     <div id="presetRow"></div>
@@ -434,6 +427,23 @@
     return (neg ? '+' : '') + out;
   }
 
+  const STORAGE_KEY = 'stageTimerConfig';
+  function saveConfig(){
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify({ appearance, presets })); }catch(e){}
+  }
+  function loadConfig(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(!raw) return;
+      const cfg = JSON.parse(raw);
+      if(cfg.appearance){
+        appearance = Object.assign(appearance, cfg.appearance);
+        if(cfg.appearance.stageColors) appearance.stageColors = Object.assign({normal:'#3DDC84',warning:'#FFB627',alarm:'#FF3B30'}, cfg.appearance.stageColors);
+      }
+      if(cfg.presets && Array.isArray(cfg.presets)) presets = cfg.presets;
+    }catch(e){}
+  }
+
   function applyAppearance(){
     root.style.setProperty('--digit-font', fontMap[appearance.font] || fontMap.mono);
     root.style.setProperty('--bg-color', appearance.bgColor);
@@ -488,6 +498,7 @@
       if(secs == null){ alert('Enter time as mm:ss'); return; }
       presets.push({ name, secs });
       renderPresets();
+      saveConfig();
     };
     presetRow.appendChild(addBtn);
   }
@@ -568,24 +579,25 @@
   settingsOverlay.addEventListener('click', e => { if(e.target === settingsOverlay) settingsOverlay.classList.remove('open'); });
 
   const fontSelect = document.getElementById('fontSelect');
-  fontSelect.onchange = () => { appearance.font = fontSelect.value; applyAppearance(); };
+  fontSelect.onchange = () => { appearance.font = fontSelect.value; applyAppearance(); saveConfig(); };
 
   const autoColorCheck = document.getElementById('autoColorCheck');
   const digitColorPicker = document.getElementById('digitColorPicker');
   const digitColorHex = document.getElementById('digitColorHex');
-  autoColorCheck.onchange = () => { appearance.autoColor = autoColorCheck.checked; render(); };
+  autoColorCheck.onchange = () => { appearance.autoColor = autoColorCheck.checked; render(); saveConfig(); };
   digitColorPicker.oninput = () => {
     appearance.customColor = digitColorPicker.value;
     digitColorHex.textContent = digitColorPicker.value.toUpperCase();
     render();
+    saveConfig();
   };
 
   const colorNormalPicker = document.getElementById('colorNormalPicker');
   const colorWarningPicker = document.getElementById('colorWarningPicker');
   const colorAlarmPicker = document.getElementById('colorAlarmPicker');
-  colorNormalPicker.oninput = () => { appearance.stageColors.normal = colorNormalPicker.value; render(); };
-  colorWarningPicker.oninput = () => { appearance.stageColors.warning = colorWarningPicker.value; render(); };
-  colorAlarmPicker.oninput = () => { appearance.stageColors.alarm = colorAlarmPicker.value; render(); };
+  colorNormalPicker.oninput = () => { appearance.stageColors.normal = colorNormalPicker.value; render(); saveConfig(); };
+  colorWarningPicker.oninput = () => { appearance.stageColors.warning = colorWarningPicker.value; render(); saveConfig(); };
+  colorAlarmPicker.oninput = () => { appearance.stageColors.alarm = colorAlarmPicker.value; render(); saveConfig(); };
 
   const fontSizeSlider = document.getElementById('fontSizeSlider');
   const fontSizeLabel = document.getElementById('fontSizeLabel');
@@ -596,6 +608,7 @@
     fontSizeSlider.value = pct;
     fontSizeLabel.textContent = pct + '%';
     applyAppearance();
+    saveConfig();
   }
   fontSizeSlider.oninput = () => setFontSizePercent(parseInt(fontSizeSlider.value,10));
   document.getElementById('fontSizeDownBtn').onclick = () => setFontSizePercent(parseInt(fontSizeSlider.value,10) - fontSizeStep);
@@ -607,6 +620,7 @@
     appearance.bgColor = bgColorPicker.value;
     bgColorHex.textContent = bgColorPicker.value.toUpperCase();
     applyAppearance();
+    saveConfig();
   };
 
   const bgFileInput = document.getElementById('bgFileInput');
@@ -615,10 +629,10 @@
     const file = bgFileInput.files[0];
     if(!file) return;
     const reader = new FileReader();
-    reader.onload = () => { appearance.bgImage = reader.result; applyAppearance(); };
+    reader.onload = () => { appearance.bgImage = reader.result; applyAppearance(); saveConfig(); };
     reader.readAsDataURL(file);
   };
-  document.getElementById('removeBgBtn').onclick = () => { appearance.bgImage = null; applyAppearance(); };
+  document.getElementById('removeBgBtn').onclick = () => { appearance.bgImage = null; applyAppearance(); saveConfig(); };
 
   document.getElementById('resetAppearanceBtn').onclick = () => {
     appearance = {
@@ -709,7 +723,7 @@
 
     if(mode === 'clock'){
       segmentLabel.textContent = 'Program Clock';
-      bigDisplay.textContent = now.toLocaleTimeString([], {hour12:false});
+      bigDisplay.textContent = now.toLocaleTimeString([], {hour12:true});
       subReadout.textContent = now.toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'});
       setState('normal', false, false);
       startPauseBtn.textContent = 'Start';
@@ -742,6 +756,16 @@
   }
 
   // ---------- Init ----------
+  loadConfig();
+  fontSelect.value = appearance.font;
+  autoColorCheck.checked = appearance.autoColor;
+  digitColorPicker.value = appearance.customColor; digitColorHex.textContent = appearance.customColor.toUpperCase();
+  colorNormalPicker.value = appearance.stageColors.normal;
+  colorWarningPicker.value = appearance.stageColors.warning;
+  colorAlarmPicker.value = appearance.stageColors.alarm;
+  bgColorPicker.value = appearance.bgColor; bgColorHex.textContent = appearance.bgColor.toUpperCase();
+  fontSizeSlider.value = Math.round((appearance.scale||1)*100);
+  fontSizeLabel.textContent = fontSizeSlider.value + '%';
   applyAppearance();
   renderPresets();
   updateModeButtons();
