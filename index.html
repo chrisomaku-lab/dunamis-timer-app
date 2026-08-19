@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Program Clock &amp; Cue Timer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Oswald:wght@400;600;700&family=Orbitron:wght@500;700&family=Playfair+Display:wght@600;700&family=Poppins:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --backstage-black:#0B0D10;
+    --console-graphite:#161A20;
+    --panel-graphite:#1E232B;
+    --line-steel:#2B323C;
+    --chalk-white:#F2F0EA;
+    --muted-steel:#7B8492;
+    --cue-green:#3DDC84;
+    --caution-amber:#FFB627;
+    --tally-red:#FF3B30;
+
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+
+    /* user-customizable, changed via JS */
+    --digit-font: ui-monospace, "SF Mono", "Cascadia Mono", "Consolas", "Roboto Mono", monospace;
+    --state-color: var(--cue-green);
+    --bg-color: var(--backstage-black);
+    --bg-image: none;
+    --digit-scale: 1;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0; height:100%;
+    background:var(--bg-color);
+    color:var(--chalk-white);
+    font-family:var(--sans);
+    overflow:hidden;
+    -webkit-user-select:none; user-select:none;
+  }
+  #app{
+    display:flex; flex-direction:column; height:100vh; width:100vw;
+    background-image:var(--bg-image);
+    background-size:cover; background-position:center;
+  }
+  #app.hasImage::after{
+    content:''; position:fixed; inset:0; background:rgba(0,0,0,.45); pointer-events:none; z-index:0;
+  }
+  #tally, #topbar, #stage, #controls{ position:relative; z-index:1; }
+
+  /* ---------- Tally strip ---------- */
+  #tally{
+    height:10px; width:100%; flex-shrink:0;
+    background:var(--state-color);
+    transition:background-color .25s ease;
+  }
+  #tally.flash{ animation:flashbar .6s steps(1) infinite; }
+  @keyframes flashbar{ 50%{ background:var(--backstage-black); } }
+
+  /* ---------- Top bar ---------- */
+  #topbar{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 22px 8px 22px; flex-shrink:0;
+  }
+  .brand{
+    font-family:ui-monospace,monospace; font-size:12px; letter-spacing:.14em;
+    color:var(--muted-steel); text-transform:uppercase;
+  }
+  #topRight{ display:flex; align-items:center; gap:10px; }
+  #modeToggle{
+    display:flex; gap:6px; background:var(--console-graphite);
+    border:1px solid var(--line-steel); border-radius:8px; padding:4px;
+  }
+  .modeBtn{
+    font-family:var(--sans); font-weight:700; font-size:13px; letter-spacing:.06em;
+    text-transform:uppercase; color:var(--muted-steel); background:transparent;
+    border:none; padding:8px 16px; border-radius:6px; cursor:pointer;
+  }
+  .modeBtn.active{ background:var(--panel-graphite); color:var(--chalk-white); }
+  #clockMini{
+    font-family:ui-monospace,monospace; font-size:16px; color:var(--muted-steel);
+    letter-spacing:.05em; min-width:90px; text-align:right;
+  }
+  .iconBtn{
+    background:var(--console-graphite); border:1px solid var(--line-steel); color:var(--muted-steel);
+    border-radius:8px; width:38px; height:38px; font-size:16px; cursor:pointer;
+  }
+  .iconBtn:hover{ color:var(--chalk-white); border-color:var(--muted-steel); }
+
+  /* ---------- Center display ---------- */
+  #stage{
+    flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:10px; min-height:0;
+  }
+  #segmentLabel{
+    font-family:var(--sans);
+    font-size:clamp(14px,2.2vw,22px); font-weight:700; letter-spacing:.12em;
+    text-transform:uppercase; color:var(--muted-steel); min-height:1.4em;
+  }
+  #bigDisplay{
+    font-family:var(--digit-font); font-weight:600; line-height:1;
+    font-size:calc(clamp(80px, 22vw, 320px) * var(--digit-scale));
+    color:var(--state-color);
+    letter-spacing:.02em;
+    font-variant-numeric:tabular-nums;
+    transition:color .25s ease;
+  }
+  #bigDisplay.pulse{ animation:pulseText 1s ease-in-out infinite; }
+  @keyframes pulseText{ 50%{ opacity:.35; } }
+  #subReadout{
+    font-family:ui-monospace,monospace; font-size:clamp(14px,2vw,20px); color:var(--muted-steel);
+    letter-spacing:.08em; min-height:1.4em;
+  }
+
+  /* ---------- Focus mode: time only ---------- */
+  body.focus #topbar, body.focus #controls, body.focus #segmentLabel, body.focus #subReadout{
+    display:none;
+  }
+  body.focus #stage{ height:100vh; }
+  body.focus #bigDisplay{ font-size:calc(clamp(100px, 30vw, 420px) * var(--digit-scale)); }
+  #exitFocusHint{
+    display:none; position:fixed; bottom:18px; left:50%; transform:translateX(-50%);
+    font-family:ui-monospace,monospace; font-size:12px; color:var(--muted-steel);
+    letter-spacing:.08em; z-index:2; opacity:.6;
+  }
+  body.focus #exitFocusHint{ display:block; }
+
+  /* ---------- Bottom control panel ---------- */
+  #controls{
+    flex-shrink:0; background:var(--console-graphite); border-top:1px solid var(--line-steel);
+    padding:16px 22px 20px 22px;
+  }
+  #presetRow{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+  .preset{
+    font-family:var(--sans); font-size:13px; font-weight:600; color:var(--chalk-white);
+    background:var(--panel-graphite); border:1px solid var(--line-steel);
+    border-radius:7px; padding:9px 14px; cursor:pointer; white-space:nowrap;
+  }
+  .preset:hover{ border-color:var(--muted-steel); }
+  .preset .durn{ color:var(--muted-steel); margin-left:6px; font-family:ui-monospace,monospace; }
+  #addPresetBtn{
+    font-family:var(--sans); font-size:13px; font-weight:600; color:var(--muted-steel);
+    background:transparent; border:1px dashed var(--line-steel);
+    border-radius:7px; padding:9px 14px; cursor:pointer;
+  }
+
+  #mainRow{ display:flex; align-items:center; justify-content:space-between; gap:18px; flex-wrap:wrap; }
+  #setterGroup{ display:flex; align-items:center; gap:8px; }
+  .adjBtn{
+    font-family:ui-monospace,monospace; font-size:15px; font-weight:700; color:var(--chalk-white);
+    background:var(--panel-graphite); border:1px solid var(--line-steel);
+    border-radius:7px; padding:10px 14px; cursor:pointer; min-width:52px;
+  }
+  .adjBtn:hover{ border-color:var(--muted-steel); }
+  #manualInput{
+    font-family:ui-monospace,monospace; font-size:15px; color:var(--chalk-white);
+    background:var(--panel-graphite); border:1px solid var(--line-steel);
+    border-radius:7px; padding:10px 12px; width:88px; text-align:center;
+  }
+
+  #transportGroup{ display:flex; gap:10px; }
+  .transportBtn{
+    font-family:var(--sans); font-weight:700; font-size:14px; letter-spacing:.04em;
+    text-transform:uppercase; border-radius:8px; padding:12px 26px; cursor:pointer; border:none;
+  }
+  #startPauseBtn{ background:var(--cue-green); color:#04140B; }
+  #startPauseBtn.isPaused{ background:var(--caution-amber); color:#241800; }
+  #resetBtn{ background:var(--panel-graphite); color:var(--chalk-white); border:1px solid var(--line-steel); }
+
+  #hint{
+    font-family:ui-monospace,monospace; font-size:11px; color:var(--line-steel); text-align:center; margin-top:12px;
+    letter-spacing:.05em;
+  }
+
+  /* ---------- Settings panel ---------- */
+  #settingsOverlay{
+    display:none; position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:10;
+    align-items:center; justify-content:center;
+  }
+  #settingsOverlay.open{ display:flex; }
+  #settingsPanel{
+    width:min(420px, 92vw); max-height:86vh; overflow-y:auto;
+    background:var(--console-graphite); border:1px solid var(--line-steel); border-radius:14px;
+    padding:22px; font-family:var(--sans);
+  }
+  #settingsPanel h2{ margin:0 0 16px 0; font-size:16px; letter-spacing:.06em; text-transform:uppercase; color:var(--chalk-white); }
+  .settingGroup{ margin-bottom:18px; }
+  .settingGroup label{ display:block; font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--muted-steel); margin-bottom:8px; }
+  .settingGroup select, .settingGroup input[type=text]{
+    width:100%; font-family:var(--sans); font-size:14px; color:var(--chalk-white);
+    background:var(--panel-graphite); border:1px solid var(--line-steel); border-radius:8px; padding:10px;
+  }
+  .colorRow{ display:flex; align-items:center; gap:10px; }
+  .colorRow input[type=color]{ width:44px; height:36px; border:1px solid var(--line-steel); border-radius:6px; background:none; padding:2px; cursor:pointer; }
+  .checkRow{ display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+  .checkRow input{ width:16px; height:16px; }
+  .checkRow label{ margin:0; text-transform:none; font-weight:600; font-size:13px; color:var(--chalk-white); letter-spacing:0; }
+  .settingsBtnRow{ display:flex; gap:8px; flex-wrap:wrap; }
+  .smallBtn{
+    font-family:var(--sans); font-size:12.5px; font-weight:600; color:var(--chalk-white);
+    background:var(--panel-graphite); border:1px solid var(--line-steel); border-radius:7px;
+    padding:9px 12px; cursor:pointer; flex:1;
+  }
+  .smallBtn:hover{ border-color:var(--muted-steel); }
+  #closeSettingsBtn{
+    width:100%; margin-top:20px; background:var(--cue-green); color:#04140B; border:none;
+    font-weight:700; padding:12px; border-radius:8px; cursor:pointer; font-family:var(--sans);
+  }
+  .hiddenFileInput{ display:none; }
+
+  @media (max-width:640px){
+    #mainRow{ flex-direction:column; align-items:stretch; }
+    #setterGroup, #transportGroup{ justify-content:center; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="tally"></div>
+
+  <div id="topbar">
+    <div class="brand">Stage Management</div>
+    <div id="modeToggle">
+      <button class="modeBtn active" id="btnClockMode">Clock</button>
+      <button class="modeBtn" id="btnTimerMode">Timer</button>
+    </div>
+    <div id="topRight">
+      <div id="clockMini"></div>
+      <button class="iconBtn" id="focusBtn" title="Focus mode (time only)">⛶</button>
+      <button class="iconBtn" id="settingsBtn" title="Appearance settings">⚙</button>
+    </div>
+  </div>
+
+  <div id="stage">
+    <div id="segmentLabel"></div>
+    <div id="bigDisplay">00:00:00</div>
+    <div id="subReadout"></div>
+  </div>
+  <div id="exitFocusHint">Click anywhere, or press Esc / F, to exit focus mode</div>
+
+  <div id="controls">
+    <div id="presetRow"></div>
+    <div id="mainRow">
+      <div id="setterGroup">
+        <button class="adjBtn" data-adj="-60">−1:00</button>
+        <button class="adjBtn" data-adj="-10">−0:10</button>
+        <input id="manualInput" placeholder="mm:ss" />
+        <button class="adjBtn" id="setManualBtn">Set</button>
+        <button class="adjBtn" data-adj="10">+0:10</button>
+        <button class="adjBtn" data-adj="60">+1:00</button>
+      </div>
+      <div id="transportGroup">
+        <button class="transportBtn" id="startPauseBtn">Start</button>
+        <button class="transportBtn" id="resetBtn">Reset</button>
+      </div>
+    </div>
+    <div id="hint">SPACE start/pause &nbsp;·&nbsp; R reset &nbsp;·&nbsp; C clock &nbsp;·&nbsp; T timer &nbsp;·&nbsp; F focus mode</div>
+  </div>
+</div>
+
+<!-- ---------- Settings panel ---------- -->
+<div id="settingsOverlay">
+  <div id="settingsPanel">
+    <h2>Appearance</h2>
+
+    <div class="settingGroup">
+      <label>Digit font</label>
+      <select id="fontSelect">
+        <option value="mono">Digital Mono (default)</option>
+        <option value="orbitron">Orbitron (futuristic digital)</option>
+        <option value="bebas">Bebas Neue (tall condensed)</option>
+        <option value="oswald">Oswald (condensed sans)</option>
+        <option value="poppins">Poppins (rounded sans)</option>
+        <option value="playfair">Playfair Display (serif)</option>
+        <option value="system">System sans</option>
+      </select>
+    </div>
+
+    <div class="settingGroup">
+      <div class="checkRow">
+        <input type="checkbox" id="autoColorCheck" checked>
+        <label for="autoColorCheck">Auto status colors (change as time runs out)</label>
+      </div>
+    </div>
+
+    <div class="settingGroup" id="stageColorsGroup">
+      <label>Stage colors <span style="opacity:.6; text-transform:none;">(used while auto colors are on)</span></label>
+      <div class="colorRow" style="margin-bottom:8px;">
+        <input type="color" id="colorNormalPicker" value="#3DDC84">
+        <span style="font-family:var(--sans); font-size:13px;">Normal — plenty of time</span>
+      </div>
+      <div class="colorRow" style="margin-bottom:8px;">
+        <input type="color" id="colorWarningPicker" value="#FFB627">
+        <span style="font-family:var(--sans); font-size:13px;">Warning — under a minute</span>
+      </div>
+      <div class="colorRow">
+        <input type="color" id="colorAlarmPicker" value="#FF3B30">
+        <span style="font-family:var(--sans); font-size:13px;">Alarm — time's up / overtime</span>
+      </div>
+    </div>
+
+    <div class="settingGroup">
+      <label>Custom digit color <span style="opacity:.6; text-transform:none;">(used when auto colors are off — one fixed color always)</span></label>
+      <div class="colorRow">
+        <input type="color" id="digitColorPicker" value="#3DDC84">
+        <span id="digitColorHex" style="font-family:ui-monospace,monospace; color:var(--muted-steel); font-size:13px;">#3DDC84</span>
+      </div>
+    </div>
+
+    <div class="settingGroup">
+      <label>Font size <span id="fontSizeLabel" style="opacity:.6; text-transform:none;">100%</span></label>
+      <div class="colorRow">
+        <button class="smallBtn" id="fontSizeDownBtn" style="flex:0 0 auto; padding:9px 14px;">−</button>
+        <input type="range" id="fontSizeSlider" min="50" max="180" step="5" value="100" style="flex:1;">
+        <button class="smallBtn" id="fontSizeUpBtn" style="flex:0 0 auto; padding:9px 14px;">+</button>
+      </div>
+    </div>
+
+    <div class="settingGroup">
+      <label>Background color</label>
+      <div class="colorRow">
+        <input type="color" id="bgColorPicker" value="#0B0D10">
+        <span id="bgColorHex" style="font-family:ui-monospace,monospace; color:var(--muted-steel); font-size:13px;">#0B0D10</span>
+      </div>
+    </div>
+
+    <div class="settingGroup">
+      <label>Background image</label>
+      <div class="settingsBtnRow">
+        <button class="smallBtn" id="uploadBgBtn">Upload image…</button>
+        <button class="smallBtn" id="removeBgBtn">Remove image</button>
+      </div>
+      <input type="file" id="bgFileInput" class="hiddenFileInput" accept="image/*">
+    </div>
+
+    <div class="settingGroup">
+      <label>Save / load this setup</label>
+      <div class="settingsBtnRow">
+        <button class="smallBtn" id="exportBtn">Export to file</button>
+        <button class="smallBtn" id="importBtn">Load from file</button>
+      </div>
+      <input type="file" id="configFileInput" class="hiddenFileInput" accept="application/json">
+    </div>
+
+    <div class="settingGroup">
+      <button class="smallBtn" id="resetAppearanceBtn" style="width:100%;">Reset appearance to default</button>
+    </div>
+
+    <button id="closeSettingsBtn">Done</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  // ---------- State ----------
+  let mode = 'clock';
+  let segmentName = '';
+  let durationMs = 5 * 60 * 1000;
+  let remainingMs = durationMs;
+  let running = false;
+  let lastTick = null;
+  let overtime = false;
+  let beepedZero = false;
+
+  let presets = [
+    { name:'Opening Prayer', secs: 5*60 },
+    { name:'Praise & Worship', secs: 20*60 },
+    { name:'Announcements', secs: 5*60 },
+    { name:'Offering', secs: 5*60 },
+    { name:'Sermon', secs: 40*60 },
+    { name:'Altar Call', secs: 10*60 },
+    { name:'Closing Prayer', secs: 3*60 }
+  ];
+
+  const fontMap = {
+    mono:     `"Space Mono", ui-monospace, "SF Mono", Consolas, monospace`,
+    orbitron: `"Orbitron", ui-monospace, monospace`,
+    bebas:    `"Bebas Neue", "Arial Narrow", sans-serif`,
+    oswald:   `"Oswald", "Arial Narrow", sans-serif`,
+    poppins:  `"Poppins", -apple-system, "Segoe UI", sans-serif`,
+    playfair: `"Playfair Display", Georgia, serif`,
+    system:   `-apple-system, "Segoe UI", Helvetica, Arial, sans-serif`
+  };
+
+  let appearance = {
+    font: 'mono',
+    autoColor: true,
+    customColor: '#3DDC84',
+    stageColors: { normal:'#3DDC84', warning:'#FFB627', alarm:'#FF3B30' },
+    bgColor: '#0B0D10',
+    bgImage: null, // data URL
+    scale: 1
+  };
+
+  // ---------- Elements ----------
+  const root = document.documentElement;
+  const appEl = document.getElementById('app');
+  const tally = document.getElementById('tally');
+  const clockMini = document.getElementById('clockMini');
+  const segmentLabel = document.getElementById('segmentLabel');
+  const bigDisplay = document.getElementById('bigDisplay');
+  const subReadout = document.getElementById('subReadout');
+  const presetRow = document.getElementById('presetRow');
+  const manualInput = document.getElementById('manualInput');
+  const startPauseBtn = document.getElementById('startPauseBtn');
+  const btnClockMode = document.getElementById('btnClockMode');
+  const btnTimerMode = document.getElementById('btnTimerMode');
+
+  // ---------- Audio ----------
+  let actx = null;
+  function beep(freq, dur){
+    try{
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = actx.createOscillator();
+      const g = actx.createGain();
+      o.type = 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, actx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.3, actx.currentTime + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
+      o.connect(g); g.connect(actx.destination);
+      o.start(); o.stop(actx.currentTime + dur + 0.02);
+    }catch(e){}
+  }
+
+  // ---------- Helpers ----------
+  function fmt(ms, withHours){
+    const neg = ms < 0;
+    ms = Math.abs(ms);
+    const totalSecs = Math.floor(ms/1000);
+    const h = Math.floor(totalSecs/3600);
+    const m = Math.floor((totalSecs%3600)/60);
+    const s = totalSecs%60;
+    const pad = n => String(n).padStart(2,'0');
+    let out = withHours ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    return (neg ? '+' : '') + out;
+  }
+
+  function applyAppearance(){
+    root.style.setProperty('--digit-font', fontMap[appearance.font] || fontMap.mono);
+    root.style.setProperty('--bg-color', appearance.bgColor);
+    root.style.setProperty('--digit-scale', appearance.scale);
+    if(appearance.bgImage){
+      root.style.setProperty('--bg-image', `url("${appearance.bgImage}")`);
+      appEl.classList.add('hasImage');
+    } else {
+      root.style.setProperty('--bg-image', 'none');
+      appEl.classList.remove('hasImage');
+    }
+  }
+
+  function currentStateColor(stageKey){
+    // stageKey is 'normal' | 'warning' | 'alarm'
+    if(appearance.autoColor) return appearance.stageColors[stageKey] || appearance.stageColors.normal;
+    return appearance.customColor;
+  }
+
+  function setState(stageKey, flashTally, pulseText){
+    root.style.setProperty('--state-color', currentStateColor(stageKey));
+    tally.classList.toggle('flash', !!flashTally);
+    bigDisplay.classList.toggle('pulse', !!pulseText);
+  }
+
+  function renderPresets(){
+    presetRow.innerHTML = '';
+    presets.forEach(p => {
+      const b = document.createElement('button');
+      b.className = 'preset';
+      b.innerHTML = `${p.name}<span class="durn">${fmt(p.secs*1000,false)}</span>`;
+      b.onclick = () => {
+        mode = 'timer';
+        segmentName = p.name;
+        durationMs = p.secs*1000;
+        remainingMs = durationMs;
+        running = false; overtime = false; beepedZero = false;
+        lastTick = null;
+        updateModeButtons();
+        render();
+      };
+      presetRow.appendChild(b);
+    });
+    const addBtn = document.createElement('button');
+    addBtn.id = 'addPresetBtn';
+    addBtn.textContent = '+ Add segment';
+    addBtn.onclick = () => {
+      const name = prompt('Segment name (e.g. "Testimony Time"):');
+      if(!name) return;
+      const timeStr = prompt('Duration, mm:ss (e.g. 07:00):', '05:00');
+      const secs = parseManual(timeStr);
+      if(secs == null){ alert('Enter time as mm:ss'); return; }
+      presets.push({ name, secs });
+      renderPresets();
+    };
+    presetRow.appendChild(addBtn);
+  }
+
+  function parseManual(str){
+    if(!str) return null;
+    str = str.trim();
+    if(/^\d{1,3}:\d{2}$/.test(str)){
+      const [mm,ss] = str.split(':').map(Number);
+      if(ss>59) return null;
+      return mm*60+ss;
+    }
+    if(/^\d+$/.test(str)) return parseInt(str,10)*60;
+    return null;
+  }
+
+  function updateModeButtons(){
+    btnClockMode.classList.toggle('active', mode==='clock');
+    btnTimerMode.classList.toggle('active', mode==='timer');
+  }
+
+  // ---------- Mode switching ----------
+  btnClockMode.onclick = () => { mode='clock'; updateModeButtons(); render(); };
+  btnTimerMode.onclick = () => { mode='timer'; updateModeButtons(); render(); };
+
+  // ---------- Transport ----------
+  startPauseBtn.onclick = () => {
+    if(mode !== 'timer'){ mode='timer'; updateModeButtons(); }
+    running = !running;
+    lastTick = performance.now();
+    render();
+  };
+  document.getElementById('resetBtn').onclick = () => {
+    running = false; overtime = false; beepedZero = false;
+    remainingMs = durationMs; lastTick = null;
+    render();
+  };
+
+  document.querySelectorAll('.adjBtn[data-adj]').forEach(btn=>{
+    btn.onclick = () => {
+      const delta = parseInt(btn.getAttribute('data-adj'),10)*1000;
+      if(mode !== 'timer'){ mode='timer'; updateModeButtons(); }
+      durationMs = Math.max(0, durationMs + delta);
+      if(!running && !overtime) remainingMs = durationMs;
+      else remainingMs += delta;
+      render();
+    };
+  });
+  document.getElementById('setManualBtn').onclick = applyManual;
+  manualInput.addEventListener('keydown', e => { if(e.key==='Enter') applyManual(); });
+  function applyManual(){
+    const secs = parseManual(manualInput.value);
+    if(secs==null){ manualInput.value=''; manualInput.placeholder='mm:ss'; return; }
+    if(mode !== 'timer'){ mode='timer'; updateModeButtons(); }
+    segmentName = segmentName || 'Custom';
+    durationMs = secs*1000;
+    remainingMs = durationMs;
+    running = false; overtime = false; beepedZero = false;
+    manualInput.value = '';
+    render();
+  }
+
+  // ---------- Focus mode ----------
+  const focusBtn = document.getElementById('focusBtn');
+  function toggleFocus(force){
+    const on = force !== undefined ? force : !document.body.classList.contains('focus');
+    document.body.classList.toggle('focus', on);
+  }
+  focusBtn.onclick = () => toggleFocus();
+  document.getElementById('stage').addEventListener('click', () => {
+    if(document.body.classList.contains('focus')) toggleFocus(false);
+  });
+
+  // ---------- Settings panel ----------
+  const settingsOverlay = document.getElementById('settingsOverlay');
+  document.getElementById('settingsBtn').onclick = () => settingsOverlay.classList.add('open');
+  document.getElementById('closeSettingsBtn').onclick = () => settingsOverlay.classList.remove('open');
+  settingsOverlay.addEventListener('click', e => { if(e.target === settingsOverlay) settingsOverlay.classList.remove('open'); });
+
+  const fontSelect = document.getElementById('fontSelect');
+  fontSelect.onchange = () => { appearance.font = fontSelect.value; applyAppearance(); };
+
+  const autoColorCheck = document.getElementById('autoColorCheck');
+  const digitColorPicker = document.getElementById('digitColorPicker');
+  const digitColorHex = document.getElementById('digitColorHex');
+  autoColorCheck.onchange = () => { appearance.autoColor = autoColorCheck.checked; render(); };
+  digitColorPicker.oninput = () => {
+    appearance.customColor = digitColorPicker.value;
+    digitColorHex.textContent = digitColorPicker.value.toUpperCase();
+    render();
+  };
+
+  const colorNormalPicker = document.getElementById('colorNormalPicker');
+  const colorWarningPicker = document.getElementById('colorWarningPicker');
+  const colorAlarmPicker = document.getElementById('colorAlarmPicker');
+  colorNormalPicker.oninput = () => { appearance.stageColors.normal = colorNormalPicker.value; render(); };
+  colorWarningPicker.oninput = () => { appearance.stageColors.warning = colorWarningPicker.value; render(); };
+  colorAlarmPicker.oninput = () => { appearance.stageColors.alarm = colorAlarmPicker.value; render(); };
+
+  const fontSizeSlider = document.getElementById('fontSizeSlider');
+  const fontSizeLabel = document.getElementById('fontSizeLabel');
+  const fontSizeStep = 5;
+  function setFontSizePercent(pct){
+    pct = Math.max(50, Math.min(180, pct));
+    appearance.scale = pct/100;
+    fontSizeSlider.value = pct;
+    fontSizeLabel.textContent = pct + '%';
+    applyAppearance();
+  }
+  fontSizeSlider.oninput = () => setFontSizePercent(parseInt(fontSizeSlider.value,10));
+  document.getElementById('fontSizeDownBtn').onclick = () => setFontSizePercent(parseInt(fontSizeSlider.value,10) - fontSizeStep);
+  document.getElementById('fontSizeUpBtn').onclick = () => setFontSizePercent(parseInt(fontSizeSlider.value,10) + fontSizeStep);
+
+  const bgColorPicker = document.getElementById('bgColorPicker');
+  const bgColorHex = document.getElementById('bgColorHex');
+  bgColorPicker.oninput = () => {
+    appearance.bgColor = bgColorPicker.value;
+    bgColorHex.textContent = bgColorPicker.value.toUpperCase();
+    applyAppearance();
+  };
+
+  const bgFileInput = document.getElementById('bgFileInput');
+  document.getElementById('uploadBgBtn').onclick = () => bgFileInput.click();
+  bgFileInput.onchange = () => {
+    const file = bgFileInput.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = () => { appearance.bgImage = reader.result; applyAppearance(); };
+    reader.readAsDataURL(file);
+  };
+  document.getElementById('removeBgBtn').onclick = () => { appearance.bgImage = null; applyAppearance(); };
+
+  document.getElementById('resetAppearanceBtn').onclick = () => {
+    appearance = {
+      font:'mono', autoColor:true, customColor:'#3DDC84',
+      stageColors:{ normal:'#3DDC84', warning:'#FFB627', alarm:'#FF3B30' },
+      bgColor:'#0B0D10', bgImage:null, scale:1
+    };
+    fontSelect.value = 'mono';
+    autoColorCheck.checked = true;
+    digitColorPicker.value = '#3DDC84'; digitColorHex.textContent = '#3DDC84';
+    colorNormalPicker.value = '#3DDC84';
+    colorWarningPicker.value = '#FFB627';
+    colorAlarmPicker.value = '#FF3B30';
+    bgColorPicker.value = '#0B0D10'; bgColorHex.textContent = '#0B0D10';
+    setFontSizePercent(100);
+    applyAppearance(); render();
+  };
+
+  // ---------- Export / Import setup ----------
+  document.getElementById('exportBtn').onclick = () => {
+    const config = { appearance, presets };
+    const blob = new Blob([JSON.stringify(config, null, 2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'stage-timer-setup.json';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+  const configFileInput = document.getElementById('configFileInput');
+  document.getElementById('importBtn').onclick = () => configFileInput.click();
+  configFileInput.onchange = () => {
+    const file = configFileInput.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try{
+        const cfg = JSON.parse(reader.result);
+        if(cfg.appearance){
+          appearance = Object.assign(appearance, cfg.appearance);
+          if(cfg.appearance.stageColors) appearance.stageColors = Object.assign({normal:'#3DDC84',warning:'#FFB627',alarm:'#FF3B30'}, cfg.appearance.stageColors);
+        }
+        if(cfg.presets && Array.isArray(cfg.presets)) presets = cfg.presets;
+        fontSelect.value = appearance.font;
+        autoColorCheck.checked = appearance.autoColor;
+        digitColorPicker.value = appearance.customColor; digitColorHex.textContent = appearance.customColor.toUpperCase();
+        colorNormalPicker.value = appearance.stageColors.normal;
+        colorWarningPicker.value = appearance.stageColors.warning;
+        colorAlarmPicker.value = appearance.stageColors.alarm;
+        bgColorPicker.value = appearance.bgColor; bgColorHex.textContent = appearance.bgColor.toUpperCase();
+        setFontSizePercent(Math.round((appearance.scale||1)*100));
+        applyAppearance(); renderPresets(); render();
+      }catch(e){ alert('Could not read that file — is it a setup file exported from this app?'); }
+    };
+    reader.readAsText(file);
+  };
+
+  // ---------- Keyboard shortcuts ----------
+  document.addEventListener('keydown', e => {
+    if(document.activeElement === manualInput) return;
+    if(e.code === 'Space'){ e.preventDefault(); startPauseBtn.click(); }
+    else if(e.key === 'r' || e.key==='R'){ document.getElementById('resetBtn').click(); }
+    else if(e.key === 'c' || e.key==='C'){ btnClockMode.click(); }
+    else if(e.key === 't' || e.key==='T'){ btnTimerMode.click(); }
+    else if(e.key === 'f' || e.key==='F'){ toggleFocus(); }
+    else if(e.key === 'Escape'){ toggleFocus(false); settingsOverlay.classList.remove('open'); }
+  });
+
+  // ---------- Main loop ----------
+  function tick(now){
+    if(mode==='timer' && running){
+      const dt = now - (lastTick || now);
+      lastTick = now;
+      remainingMs -= dt;
+      if(remainingMs <= 0 && !overtime) overtime = true;
+      if(remainingMs <= 0 && !beepedZero){
+        beepedZero = true;
+        beep(880, 0.5); setTimeout(()=>beep(880,0.5), 550); setTimeout(()=>beep(880,0.7), 1100);
+      }
+    }
+    render();
+    requestAnimationFrame(tick);
+  }
+
+  // ---------- Render ----------
+  function render(){
+    const now = new Date();
+    clockMini.textContent = now.toLocaleTimeString([], {hour12:true});
+
+    if(mode === 'clock'){
+      segmentLabel.textContent = 'Program Clock';
+      bigDisplay.textContent = now.toLocaleTimeString([], {hour12:false});
+      subReadout.textContent = now.toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'});
+      setState('normal', false, false);
+      startPauseBtn.textContent = 'Start';
+      startPauseBtn.classList.remove('isPaused');
+      return;
+    }
+
+    segmentLabel.textContent = segmentName || 'Segment Timer';
+    bigDisplay.textContent = fmt(remainingMs, false);
+
+    if(!overtime){
+      const secsLeft = remainingMs/1000;
+      if(secsLeft > 60){
+        setState('normal', false, false);
+        subReadout.textContent = `of ${fmt(durationMs,false)}`;
+      } else if(secsLeft > 10){
+        setState('warning', false, false);
+        subReadout.textContent = 'Wrap it up';
+      } else {
+        setState('warning', false, true);
+        subReadout.textContent = 'Wrap it up';
+      }
+    } else {
+      setState('alarm', true, true);
+      subReadout.textContent = 'OVER TIME';
+    }
+
+    startPauseBtn.textContent = running ? 'Pause' : (overtime ? 'Resume' : 'Start');
+    startPauseBtn.classList.toggle('isPaused', !running);
+  }
+
+  // ---------- Init ----------
+  applyAppearance();
+  renderPresets();
+  updateModeButtons();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
